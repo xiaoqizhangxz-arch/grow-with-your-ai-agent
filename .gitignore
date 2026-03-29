@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+.vscode
+.env
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+.grow-agent-skill/
+
+runtime/
+runtime-archives/
+project-docs/

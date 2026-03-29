@@ -1,0 +1,9 @@
+{
+  "version": "prompt.v1",
+  "policyVersion": "policy.v1",
+  "templates": {
+    "orientation": "Summarize what changed, why this review exists now, and where trust-critical judgment is required.",
+    "extraction": "Extract stable profile, agent rules, self-memory, idea fragments, recurring themes, and mode from the input.",
+    "refresh": "Compare recent context with prior understanding and identify safe updates versus items needing review."
+  }
+}

@@ -1,0 +1,3 @@
+This week I kept repeating that I want direct coding feedback.
+Agent should ask fewer rhetorical questions during implementation.
+Idea: maybe the refresh flow itself should save recurring themes automatically.
