@@ -1,84 +1,205 @@
-# Grow with Your AI Agent Skill
+# Grow with Your AI Agent
 
-Local-first `setup / reflect / refresh` runtime for `Codex`, `OpenClaw`, and generic `AGENTS.md` hosts.
+Local-first `setup / reflect / refresh` copilot for `Codex`, `OpenClaw`, and generic `AGENTS.md` hosts.
 
-## Current slice
+Keeps your agent's context files (`USER.md`, `AGENTS.md`, `MEMORY.md`) current as you work — either through explicit reflection commands or passively, by watching conversation transcripts and updating them in the background.
 
-This repository currently implements a real Phase 0 plus a harder tranche across M1-M7 foundations:
+---
 
-- TypeScript/Node CLI with `bootstrap-self`, `reflect`, `refresh-self`, and `watch-host`
-- local SQLite store with migrations for raw payloads, quarantine, events, objects, snapshots, baselines, review sessions, trust ledger, writeback failures, policy runs, and stage cache
-- canonical objects with identity keys, supersede links, promotion states, review session progress, and derived snapshots
-- structured extraction with schema gate and quarantine path
-- JSON-backed policy packs and prompt modules with stage-cache-backed routing
-- section-based projections for `USER.md`, `AGENTS.md`, `MEMORY.md`, and the shadow idea lane
-- drift-aware writeback with section-level merge classification, typed failures, and recovery recipes
-- text review shell with decision state persistence, resume cursor, and replay trace output
-- replay fixture runner and diff summaries for policy regression checks
-- command-specific result enrichment for bootstrap, reflect, and refresh
-- passive OpenClaw transcript watcher with idle-timeout gating and queued high-impact review digests
-- QA gate and metrics reports for local validation
-- optional skill wrappers, init flow, starter workspace, and operator docs
-- `Codex`, `OpenClaw`, and `Generic AGENTS` host adapters
-- dry-run by default, explicit `apply-approved` path via `--no-dry-run --apply`
+## What it does
+
+Most agents have `USER.md`, `AGENTS.md`, and `MEMORY.md` files that describe who you are, how you work, and what you're building. These files drift. Deep rules go untouched. New preferences aren't captured. Context slowly becomes stale.
+
+This tool gives you two ways to keep them fresh:
+
+### Active — you tell it explicitly
+```
+bootstrap-self   Set up a new workspace with your first self-description
+reflect          Capture goals, tensions, preferences, and ideas after any session
+refresh-self     Weekly or biweekly update pass over your context files
+```
+
+### Passive — it watches and updates automatically
+```
+watch-host       Monitor OpenClaw transcript files; gate sessions on signal quality;
+                 silently update MEMORY.md for low-impact signals; queue USER.md /
+                 AGENTS.md changes for your review before writing them
+```
+
+---
+
+## How passive reflect works
+
+```
+OpenClaw session ends
+      │
+      ▼
+watch-host polls transcript dir (every 30s)
+      │
+      ▼
+gate: any durable signals? (goals, tensions, preferences, constraints, ideas, agent rules)
+      │                          │
+   gated out                  gated in
+   (nothing written)               │
+                                   ▼
+                      writePolicy decision
+                      ┌─────────────────────────────────────────┐
+                      │ silent_memory      → MEMORY.md updated   │
+                      │ queue_high_impact  → USER.md / AGENTS.md │
+                      │                     queued for review     │
+                      │ quarantine         → sensitive content    │
+                      │                     held, never written   │
+                      └─────────────────────────────────────────┘
+```
+
+Preferences, constraints, and agent rules are **never written automatically** to `USER.md` or `AGENTS.md`. They accumulate in a `passive-review-<date>.md` digest for you to review and apply when ready.
+
+---
 
 ## Install
 
 ```bash
 pnpm install
 pnpm approve-builds --all
-pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
 ```
 
+---
+
+## Quick start
+
+### Init a workspace
+```bash
+pnpm exec tsx src/cli.ts init --cwd /path/to/workspace
+```
+
+### Bootstrap (first-time self-description)
+```bash
+pnpm exec tsx src/cli.ts bootstrap-self \
+  --cwd /path/to/workspace \
+  --host codex \
+  --input-file my-self-description.txt \
+  --no-dry-run --apply
+```
+
+### Reflect after a session
+```bash
+pnpm exec tsx src/cli.ts reflect \
+  --cwd /path/to/workspace \
+  --host codex \
+  --input-file my-reflect-notes.txt \
+  --no-dry-run --apply
+```
+
+### Start passive watcher (OpenClaw)
+```bash
+pnpm exec tsx src/cli.ts watch-host \
+  --cwd /path/to/workspace \
+  --host openclaw \
+  --transcript-dir /path/to/openclaw/transcripts \
+  --passive-reflect-enabled \
+  --idle-timeout-minutes 10 \
+  --no-dry-run
+```
+
+### Review passive high-impact digest
+```bash
+cat /path/to/workspace/.grow-agent-skill/reports/passive-review-2026-03-29.md
+```
+
+---
+
+## All commands
+
+| Command | What it does |
+|---|---|
+| `init` | Create `USER.md`, `AGENTS.md`, `MEMORY.md`, `IDEAS.md`, workspace config |
+| `bootstrap-self` | First high-quality self-description → USER/AGENTS candidates |
+| `reflect` | Capture goals, tensions, ideas from a session |
+| `refresh-self` | Weekly context refresh pass |
+| `watch-host` | Passive transcript watcher (OpenClaw) |
+| `preview-review` | Preview what a reflect run would produce |
+| `explain-routing` | Show how input would be routed through policy |
+| `resume-review` | Resume an in-progress review session |
+| `replay-fixture` | Regression test: replay a fixture, diff against baseline |
+| `inspect-store` | Dump SQLite store state |
+| `qa-skill` | D0 QA gate — verify skill health |
+| `dogfood-metrics` | Summarize completion, conflict, quarantine counts |
+
+---
+
+## Write policies
+
+| Policy | Trigger | Effect |
+|---|---|---|
+| `skip` | No durable signal | Nothing written |
+| `quarantine` | Sensitive / opt-out content | Held for review, never written |
+| `silent_memory` | Goal, tension, idea | MEMORY.md updated silently |
+| `queue_high_impact` | Preference, constraint, agent rule | Queued in digest, USER/AGENTS untouched |
+
+Opt-out: any session containing `off the record`, `private`, `health`, `do not save`, or `secret` is automatically quarantined.
+
+---
+
+## Safety model
+
+- **Dry-run by default.** `--apply` alone is rejected; requires `--no-dry-run --apply` together.
+- **Section-level drift detection.** User-authored content in `USER.md` / `AGENTS.md` is never silently overwritten. Manual edits are surfaced as `manual_review_required` conflicts.
+- **Idempotent.** Re-applying the same input is a no-op at the section scope.
+- **Audit chain.** Every write, conflict, quarantine, and blocked promotion is persisted in SQLite with provenance.
+
+---
+
+## Transcript formats (watch-host)
+
+Accepts `.jsonl`, `.json`, `.md`, or `.txt` files.
+
+JSONL (preferred):
+```jsonl
+{"role":"user","content":"I prefer direct answers.","timestamp":"2026-03-29T00:00:00.000Z"}
+{"role":"assistant","content":"Understood.","timestamp":"2026-03-29T00:00:01.000Z"}
+```
+
+Tagged text (fallback):
+```
+user: I prefer direct answers.
+assistant: Understood.
+```
+
+---
+
+## Operator docs
+
+`docs/` contains full operator documentation:
+
+- `install-init.md` — installation and workspace setup
+- `dogfood-scenarios.md` — example usage patterns
+- `qa-matrix.md` — QA gate checklist
+- `known-limitations.md` — current constraints
+- `merge-conflicts.md` — conflict recovery
+- `rollback-recovery.md` — rollback procedures
+- `pilot-readiness-checklist.md` — external pilot checklist
+- `passive-reflect-openclaw.md` — passive reflect deep dive
+
+---
+
+## Skills (optional)
+
+`skills/` contains helper wrappers for agent environments (Codex, Claude Code, etc.):
+
+- `grow-with-your-ai-agent` — primary skill wrapper
+- `grow-agent-bootstrap-self`
+- `grow-agent-reflect`
+- `grow-agent-refresh-self`
+- `grow-agent-watch-host`
+- `grow-agent-qa-skill`
+- `grow-agent-dogfood-metrics`
+- `grow-agent-dogfood-start`
+
+---
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-## Example
-
-```bash
-pnpm exec tsx src/cli.ts bootstrap-self --cwd . --host codex --input-file tests/fixtures/bootstrap.txt
-pnpm exec tsx src/cli.ts reflect --cwd . --host codex --input-file tests/fixtures/reflect.txt
-pnpm exec tsx src/cli.ts refresh-self --cwd . --host generic_agents --input-file tests/fixtures/refresh.txt
-pnpm exec tsx src/cli.ts watch-host --cwd /path/to/runtime --host openclaw --transcript-dir /path/to/openclaw/transcripts --idle-timeout-minutes 10
-pnpm exec tsx src/cli.ts inspect-store --cwd .
-pnpm exec tsx src/cli.ts init --cwd /path/to/workspace
-pnpm exec tsx src/cli.ts resume-review reflect --cwd .
-pnpm exec tsx src/cli.ts preview-review reflect --cwd . --input-file tests/fixtures/reflect.txt
-pnpm exec tsx src/cli.ts explain-routing reflect --cwd . --input-file tests/fixtures/reflect.txt
-pnpm exec tsx src/cli.ts replay-fixture reflect --cwd . --input-file tests/fixtures/reflect.txt --compare-policy-version policy.v2
-pnpm exec tsx src/cli.ts qa-skill --cwd . --report-dir ./.grow-agent-skill/reports
-pnpm exec tsx src/cli.ts dogfood-metrics --cwd . --format markdown --report-dir ./.grow-agent-skill/reports
-```
-
-To write approved projections into `USER.md`, `AGENTS.md`, and `MEMORY.md` in the target workspace:
-
-```bash
-pnpm exec tsx src/cli.ts bootstrap-self --cwd /path/to/workspace --host codex --input-file tests/fixtures/bootstrap.txt --no-dry-run --apply
-```
-
-`--apply` by itself is rejected in CLI mode. Use `--no-dry-run --apply` when you intend to write durable changes.
-
-## Current behavior notes
-
-- Inputs now pass through `input envelope -> extraction schema gate -> canonical event/store`.
-- `reflect_off` and malformed extraction results are rejected or quarantined instead of silently entering canonical state.
-- Low-confidence or blocked idea fragments are preserved as blocked promotions instead of being written directly into durable host files.
-- Host files are updated through marked sections, with section-level merge classification and persisted recovery recipes.
-- Review sessions stay `in_progress` for dry-run/review-only flows and can be resumed through `resume-review`.
-- Re-applying the same approved input is idempotent at the section scope and does not duplicate trust ledger writes.
-- `init` writes `USER.md`, `AGENTS.md`, `MEMORY.md`, `IDEAS.md`, and `.grow-agent-skill/config.json`.
-- Internal skill/operator docs live in `docs/`, the skill wrapper lives in `skills/grow-with-your-ai-agent/`, and the starter workspace lives in `examples/starter-workspace/`.
-- `qa-skill` writes `skill-qa-report.md`, `dogfood-blockers.md`, and `known-good-commands.md` into the report directory.
-- `dogfood-metrics` summarizes local completion, writeback, conflict, blocked-promotion, quarantine, and replay counts from the SQLite store.
-- `watch-host` is the passive automation entrypoint for OpenClaw transcript ingestion.
-- Keep local reports under the workspace `.grow-agent-skill/reports/` directory and regenerate `dogfood-metrics` at each checkpoint instead of relying on older snapshots.
-
-## Repository Notes
-
-- This repository is safe to use from any local clone path; no iCloud, Obsidian, or personal absolute paths are required.
-- Generated workspaces, runtime archives, SQLite files, and local report directories are ignored by git.
-- The `skills/` directory contains optional helper wrappers for agent environments; the CLI in `src/cli.ts` is the primary public surface.
